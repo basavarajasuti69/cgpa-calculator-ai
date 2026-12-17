@@ -4,7 +4,7 @@ const BASE = 'http://localhost:4323';
 
 test.describe('VTU 2022 CSE SGPA calculator', () => {
   test('renders Semester 1 subjects and credits, grade chip updates SGPA', async ({ page }) => {
-    await page.goto(`${BASE}/vtu/2022/cse/sgpa/`);
+    await page.goto(`${BASE}/vtu/2022/cse/1/sgpa`);
     // subjects rendered
     await page.waitForSelector('.subject-row', { state: 'visible', timeout: 15000 });
     const subjectCount = await page.locator('.subject-row').count();
@@ -19,7 +19,7 @@ test.describe('VTU 2022 CSE SGPA calculator', () => {
   });
 
   test('Marks mode converts marks to grade', async ({ page }) => {
-    await page.goto(`${BASE}/vtu/2022/cse/sgpa/`);
+    await page.goto(`${BASE}/vtu/2022/cse/1/sgpa`);
     await page.locator('#mode-marks').click();
     await page.waitForSelector('.marks-input', { state: 'visible' });
     const input = page.locator('.marks-input').first();
@@ -30,7 +30,7 @@ test.describe('VTU 2022 CSE SGPA calculator', () => {
   });
 
   test('Save result and Clear all', async ({ page }) => {
-    await page.goto(`${BASE}/vtu/2022/cse/sgpa/`);
+    await page.goto(`${BASE}/vtu/2022/cse/1/sgpa`);
     await page.locator('.subject-row').first().locator('.grade-chip[data-grade="A"]').click();
     await page.waitForTimeout(300);
     await page.locator('#save-result-btn').click();
@@ -42,7 +42,7 @@ test.describe('VTU 2022 CSE SGPA calculator', () => {
   });
 
   test('Scheme/branch/semester selectors reload', async ({ page }) => {
-    await page.goto(`${BASE}/vtu/2022/cse/sgpa/`);
+    await page.goto(`${BASE}/vtu/2022/cse/1/sgpa`);
     // change semester pill
     await page.locator('.sem-pill[data-sem="2"]').click();
     await page.waitForTimeout(300);
@@ -50,7 +50,7 @@ test.describe('VTU 2022 CSE SGPA calculator', () => {
   });
 
   test('Lateral entry toggle', async ({ page }) => {
-    await page.goto(`${BASE}/vtu/2022/cse/sgpa/`);
+    await page.goto(`${BASE}/vtu/2022/cse/1/sgpa`);
     await page.locator('#lateral-entry').click();
     await page.waitForTimeout(300);
     // should not error
@@ -58,7 +58,7 @@ test.describe('VTU 2022 CSE SGPA calculator', () => {
   });
 
   test('Print button works', async ({ page }) => {
-    await page.goto(`${BASE}/vtu/2022/cse/sgpa/`);
+    await page.goto(`${BASE}/vtu/2022/cse/1/sgpa`);
     await page.locator('#print-btn').click();
     await page.waitForTimeout(300);
     await expect(page.locator('#sgpa-display')).toBeVisible();
@@ -117,7 +117,7 @@ test.describe('Other university pages load and work (manual mode)', () => {
 test.describe('Mobile viewport (375px)', () => {
   test.use({ viewport: { width: 375, height: 812 } });
   test('VTU SGPA works on mobile', async ({ page }) => {
-    await page.goto(`${BASE}/vtu/2022/cse/sgpa/`);
+    await page.goto(`${BASE}/vtu/2022/cse/1/sgpa`);
     await page.locator('.subject-row').first().locator('.grade-chip[data-grade="A"]').click();
     await page.waitForTimeout(300);
     await expect(page.locator('#sgpa-display')).not.toHaveText('0.00');
@@ -199,4 +199,108 @@ test('contrast check on key elements', async ({ page }) => {
     return { h1Contrast: c1, linkContrast: c2 };
   });
   expect(result.h1Contrast).toBeGreaterThan(4.5);
+});
+
+test.describe('GA4 events', () => {
+  test('calculation_completed fires once per semester when all grades filled, not on re-edit', async ({ page }) => {
+    await page.goto(`${BASE}/vtu/2022/cse/1/sgpa`);
+    await page.waitForSelector('.subject-row', { state: 'visible', timeout: 15000 });
+
+    await page.evaluate(() => {
+      const events: any[] = [];
+      (window as any).gtag = (...args: any[]) => {
+        if (args[0] === 'event') {
+          events.push({ name: args[1], params: args[2] });
+        }
+        (window as any).__ga_events = events;
+      };
+    });
+
+    // Fill all subjects with grade A
+    const rows = page.locator('.subject-row');
+    const count = await rows.count();
+    for (let i = 0; i < count; i++) {
+      await rows.nth(i).locator('.grade-chip[data-grade="A"]').click();
+    }
+    await page.waitForTimeout(300);
+
+    const completedCount = await page.evaluate(() => {
+      const evts = (window as any).__ga_events || [];
+      return evts.filter((e: any) => e.name === 'calculation_completed').length;
+    });
+    expect(completedCount).toBe(1);
+
+    // Edit a grade - change first subject from A to B
+    await rows.first().locator('.grade-chip[data-grade="B"]').click();
+    await page.waitForTimeout(300);
+
+    const completedCountAfter = await page.evaluate(() => {
+      const evts = (window as any).__ga_events || [];
+      return evts.filter((e: any) => e.name === 'calculation_completed').length;
+    });
+    expect(completedCountAfter).toBe(1);
+  });
+
+  test('result_shared fires on successful share, not on cancel; shared URL has no grades', async ({ page }) => {
+    await page.goto(`${BASE}/vtu/2022/cse/1/sgpa`);
+    await page.waitForSelector('.subject-row', { state: 'visible', timeout: 15000 });
+
+    await page.evaluate(() => {
+      const events: any[] = [];
+      (window as any).gtag = (...args: any[]) => {
+        if (args[0] === 'event') {
+          events.push({ name: args[1], params: args[2] });
+        }
+        (window as any).__ga_events = events;
+      };
+      (window as any).navigator.share = async (data: any) => {
+        (window as any).__last_share_data = data;
+        return Promise.resolve();
+      };
+    });
+
+    await page.locator('.subject-row').first().locator('.grade-chip[data-grade="A"]').click();
+    await page.waitForTimeout(300);
+
+    await page.locator('#share-btn').click();
+    await page.waitForTimeout(300);
+
+    const sharedCount = await page.evaluate(() => {
+      const evts = (window as any).__ga_events || [];
+      return evts.filter((e: any) => e.name === 'result_shared').length;
+    });
+    expect(sharedCount).toBe(1);
+
+    const shareData = await page.evaluate(() => (window as any).__last_share_data);
+    expect(shareData.url).not.toContain('grade');
+    expect(shareData.url).not.toMatch(/\d\.\d{2}/);
+    expect(shareData.url).toContain('/vtu/2022/cse/1/sgpa');
+
+    // Test cancel: new navigation with rejecting share
+    await page.evaluate(() => {
+      const events: any[] = [];
+      (window as any).gtag = (...args: any[]) => {
+        if (args[0] === 'event') {
+          events.push({ name: args[1], params: args[2] });
+        }
+        (window as any).__ga_events = events;
+      };
+      (window as any).navigator.share = async () => {
+        return Promise.reject(new Error('Cancelled'));
+      };
+    });
+    await page.goto(`${BASE}/vtu/2022/cse/1/sgpa`);
+    await page.waitForSelector('.subject-row', { state: 'visible', timeout: 15000 });
+
+    await page.locator('.subject-row').first().locator('.grade-chip[data-grade="A"]').click();
+    await page.waitForTimeout(300);
+    await page.locator('#share-btn').click();
+    await page.waitForTimeout(300);
+
+    const sharedCountAfterCancel = await page.evaluate(() => {
+      const evts = (window as any).__ga_events || [];
+      return evts.filter((e: any) => e.name === 'result_shared').length;
+    });
+    expect(sharedCountAfterCancel).toBe(0);
+  });
 });

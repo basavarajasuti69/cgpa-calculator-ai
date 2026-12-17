@@ -225,23 +225,12 @@ const pathBase = branchId ? `/${uniId}/${schemeId}/${branchId}` : `/${uniId}/${s
     let classThresholds = [];
     try { classThresholds = JSON.parse(ctRaw); } catch { classThresholds = []; }
 
-    let calcCompleteTimer = null;
+    let sgpaCompletedSemesters = new Set();
+    let cgpaCompleted = false;
+    let percentageCompleted = false;
     function trackEvent(name, params) {
       if (typeof window !== 'undefined' && typeof window.gtag === 'function') {
         window.gtag('event', name, params);
-      }
-    }
-    function scheduleCalculationCompleted() {
-      if (calcCompleteTimer) clearTimeout(calcCompleteTimer);
-      calcCompleteTimer = setTimeout(() => {
-        calcCompleteTimer = null;
-        trackEvent('calculation_completed', { tool, scheme: schemeId, branch: branchId || 'na' });
-      }, 2000);
-    }
-    function clearCalculationCompleted() {
-      if (calcCompleteTimer) {
-        clearTimeout(calcCompleteTimer);
-        calcCompleteTimer = null;
       }
     }
 
@@ -500,10 +489,23 @@ const saveResultBtn = document.getElementById('save-result-btn');
         if (breakdown) breakdown.textContent = lines.length ? lines.join('\n') : `Enter ${currentMode === 'marks' ? 'marks' : 'grades'} above to see the breakdown.`;
         lastCredits = credits;
 
-        if (credits > 0) {
-          scheduleCalculationCompleted();
-        } else {
-          clearCalculationCompleted();
+        const sgpaKey = `sgpa-${schemeId}-${branchId || 'na'}-${selected}`;
+        if (!sgpaCompletedSemesters.has(sgpaKey)) {
+          let allFilled = true;
+          if (tbody) {
+            tbody.querySelectorAll('.subject-row').forEach((row) => {
+              const g = row.getAttribute('data-grade') || '';
+              const m = row.getAttribute('data-marks') || '';
+              if (currentMode === 'grade' && g === '') allFilled = false;
+              if (currentMode === 'marks' && m === '') allFilled = false;
+            });
+          } else {
+            allFilled = false;
+          }
+          if (credits > 0 && allFilled) {
+            sgpaCompletedSemesters.add(sgpaKey);
+            trackEvent('calculation_completed', { tool: 'sgpa', scheme: schemeId, branch: branchId || 'na' });
+          }
         }
 
         if (selected && !isNaN(selected)) {
@@ -719,10 +721,21 @@ const saveResultBtn = document.getElementById('save-result-btn');
         cgpaCredits.textContent = String(totalCredits);
         cgpaPoints.textContent = totalPoints.toFixed(2);
 
-        if (totalCredits > 0) {
-          scheduleCalculationCompleted();
-        } else {
-          clearCalculationCompleted();
+        const cgpaKey = `cgpa-${schemeId}-${branchId || 'na'}`;
+        if (!cgpaCompleted) {
+          let allFilled = true;
+          let anyInput = false;
+          inputs.forEach((inp) => {
+            const semNum = parseInt(inp.getAttribute('data-sem') || '0', 10);
+            if (skip > 0 && semNum <= skip) return;
+            anyInput = true;
+            const v = parseFloat(inp.value);
+            if (isNaN(v) || v < 0 || v > 10) allFilled = false;
+          });
+          if (totalCredits > 0 && allFilled && anyInput) {
+            cgpaCompleted = true;
+            trackEvent('calculation_completed', { tool: 'cgpa', scheme: schemeId, branch: branchId || 'na' });
+          }
         }
       }
 
@@ -785,10 +798,10 @@ const saveResultBtn = document.getElementById('save-result-btn');
         }
         disp.textContent = result.toFixed(2) + '%';
 
-        if (!isNaN(v)) {
-          scheduleCalculationCompleted();
-        } else {
-          clearCalculationCompleted();
+        const pctKey = `percentage-${schemeId}-${branchId || 'na'}`;
+        if (!isNaN(v) && v >= 0 && v <= 10 && !percentageCompleted) {
+          percentageCompleted = true;
+          trackEvent('calculation_completed', { tool: 'percentage', scheme: schemeId, branch: branchId || 'na' });
         }
       }
 
