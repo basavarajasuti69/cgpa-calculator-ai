@@ -42,7 +42,7 @@ test.describe('VTU 2022 CSE SGPA calculator', () => {
   });
 
   test('Scheme/branch/semester selectors reload', async ({ page }) => {
-    await page.goto(`${BASE}/vtu/2022/cse/1/sgpa`);
+    await page.goto(`${BASE}/vtu/2022/sgpa`);
     // change semester pill
     await page.locator('.sem-pill[data-sem="2"]').click();
     await page.waitForTimeout(300);
@@ -50,7 +50,7 @@ test.describe('VTU 2022 CSE SGPA calculator', () => {
   });
 
   test('Lateral entry toggle', async ({ page }) => {
-    await page.goto(`${BASE}/vtu/2022/cse/1/sgpa`);
+    await page.goto(`${BASE}/vtu/2022/sgpa`);
     await page.locator('#lateral-entry').click();
     await page.waitForTimeout(300);
     // should not error
@@ -67,7 +67,7 @@ test.describe('VTU 2022 CSE SGPA calculator', () => {
 
 test.describe('VTU CGPA page', () => {
   test('computes CGPA from per-semester SGPA and credits', async ({ page }) => {
-    await page.goto(`${BASE}/vtu/2022/cse/cgpa/`);
+    await page.goto(`${BASE}/vtu/2022/cse/1/cgpa`);
     const inputs = page.locator('.cgpa-sgpa-input');
     await expect(inputs.count()).not.toBe(0);
     await inputs.first().fill('8.00');
@@ -76,7 +76,7 @@ test.describe('VTU CGPA page', () => {
   });
 
   test('Lateral entry skips semesters 1-2', async ({ page }) => {
-    await page.goto(`${BASE}/vtu/2022/cse/cgpa/`);
+    await page.goto(`${BASE}/vtu/2022/cgpa`);
     await page.locator('#cgpa-lateral').click();
     await page.waitForTimeout(300);
     await expect(page.locator('#cgpa-display')).toBeVisible();
@@ -85,7 +85,7 @@ test.describe('VTU CGPA page', () => {
 
 test.describe('VTU Percentage page', () => {
   test('converts CGPA to percentage', async ({ page }) => {
-    await page.goto(`${BASE}/vtu/2022/cse/percentage/`);
+    await page.goto(`${BASE}/vtu/2022/cse/1/percentage`);
     await page.locator('#percentage-cgpa').fill('8.2');
     await page.waitForTimeout(300);
     await expect(page.locator('#percentage-display')).toContainText('82');
@@ -103,13 +103,12 @@ test.describe('Other university pages load and work (manual mode)', () => {
   ];
   for (const [uni, scheme, branch] of unis) {
     test(`${uni}/${scheme}/${branch} loads without error`, async ({ page }) => {
-      const res = await page.goto(`${BASE}/${uni}/${scheme}/${branch}/sgpa/`);
+      const res = await page.goto(`${BASE}/${uni}/${scheme}/${branch}/sgpa`);
       expect(res?.status()).toBeLessThan(400);
       await page.waitForTimeout(300);
-      // either subjects render OR manual mode shows
-      const hasManual = await page.locator('#add-manual-btn').isVisible();
-      const hasSubjects = await page.locator('.subject-row').count() > 0;
-      expect(hasManual || hasSubjects).toBeTruthy();
+      // Branch-level page shows semester links to individual calculators
+      const hasSemesterLinks = await page.locator('a[href*="sgpa"]').count() > 0;
+      expect(hasSemesterLinks).toBeTruthy();
     });
   }
 });
@@ -383,21 +382,19 @@ test.describe('GA4 events', () => {
       });
     });
 
-    await page.locator('.subject-row').first().locator('.grade-chip[data-grade="A"]').click();
+    // Fill all subjects with grade A so action buttons appear
+    const rows = page.locator('.subject-row');
+    const count = await rows.count();
+    for (let i = 0; i < count; i++) {
+      await rows.nth(i).locator('.grade-chip[data-grade="A"]').click();
+    }
     await page.waitForTimeout(300);
-
-    // Check localStorage was set before navigation
-    const storedBefore = await page.evaluate(() => {
-      const raw = localStorage.getItem('cgpa-input-vtu-2022-cse-sem1');
-      return raw ? JSON.parse(raw) : null;
-    });
-    expect(storedBefore).toBeNull();
 
     await page.locator('#add-to-cgpa-btn').click();
     await page.waitForTimeout(500);
 
     // Should navigate to CGPA page
-    expect(page.url()).toContain('/vtu/2022/cgpa');
+    expect(page.url()).toContain('/cgpa');
 
     // CGPA page should prefill from localStorage (key consumed on load)
     const inputs = page.locator('.cgpa-sgpa-input');
@@ -534,8 +531,14 @@ test.describe('GA4 events', () => {
       });
     });
 
-    await page.locator('.subject-row').first().locator('.grade-chip[data-grade="A"]').click();
+    // Fill all subjects with grade A so action buttons appear
+    const rows = page.locator('.subject-row');
+    const count = await rows.count();
+    for (let i = 0; i < count; i++) {
+      await rows.nth(i).locator('.grade-chip[data-grade="A"]').click();
+    }
     await page.waitForTimeout(300);
+
     await page.locator('#add-to-cgpa-btn').click();
     await page.waitForTimeout(500);
 

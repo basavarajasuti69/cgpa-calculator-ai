@@ -679,7 +679,7 @@ const saveResultBtn = document.getElementById('save-result-btn');
         try {
           localStorage.setItem(key, JSON.stringify({ sgpa, semester: selected }));
         } catch {}
-        window.location.href = `/${uniId}/${schemeId}/cgpa`;
+        window.location.href = `/${uniId}/${schemeId}/${branchId || 'cse'}/${selected}/cgpa`;
       });
 
       clearBtn?.addEventListener('click', () => {
