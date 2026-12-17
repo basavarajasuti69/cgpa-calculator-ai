@@ -26,3 +26,10 @@ pnpm-debug.log*
 .wrangler/
 
 .wrangler/
+
+# test artifacts
+test-results/
+playwright-report/
+
+# kilo agent state
+.kilo/
