@@ -8,8 +8,8 @@ import { SITE_URL } from '../config/site';
 const { title = 'CGPA Calculator AI', description = '', pathname = '/', noAds = false, noindex = false } = Astro.props;
 const seo = getPageSEO({ title, description, pathname });
 
-const normalizedPath = pathname === '/' ? '/' : `/${pathname.replace(/^\/+|\/+$/g, '')}`;
-const canonical = new URL(normalizedPath, SITE_URL).toString();
+const normalizedPath = pathname === '/' ? '' : `/${pathname.replace(/^\/+|\/+$/g, '')}`;
+const canonical = pathname === '/' ? SITE_URL : new URL(normalizedPath, SITE_URL).toString();
 const socialImage = new URL('/og-image.png', SITE_URL).toString();
 const pageJsonLd = JSON.stringify({
   "@context": "https://schema.org",
