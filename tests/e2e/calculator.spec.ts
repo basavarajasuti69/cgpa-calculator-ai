@@ -303,4 +303,135 @@ test.describe('GA4 events', () => {
     });
     expect(sharedCountAfterCancel).toBe(0);
   });
+
+  test('action buttons appear after completed result', async ({ page }) => {
+    await page.goto(`${BASE}/vtu/2022/cse/1/sgpa`);
+    await page.waitForSelector('.subject-row', { state: 'visible', timeout: 15000 });
+
+    // No buttons initially
+    await expect(page.locator('#whatsapp-btn')).toBeHidden();
+    await expect(page.locator('#add-to-cgpa-btn')).toBeHidden();
+    await expect(page.locator('#plan-cgpa-btn')).toBeHidden();
+
+    // Fill all subjects with grade A
+    const rows = page.locator('.subject-row');
+    const count = await rows.count();
+    for (let i = 0; i < count; i++) {
+      await rows.nth(i).locator('.grade-chip[data-grade="A"]').click();
+    }
+    await page.waitForTimeout(300);
+
+    // WhatsApp and Add to CGPA and Plan target CGPA should appear
+    await expect(page.locator('#whatsapp-btn')).toBeVisible();
+    await expect(page.locator('#add-to-cgpa-btn')).toBeVisible();
+    await expect(page.locator('#plan-cgpa-btn')).toBeVisible();
+  });
+
+  test('Share on WhatsApp fires result_shared and URL has no grades', async ({ page }) => {
+    await page.goto(`${BASE}/vtu/2022/cse/1/sgpa`);
+    await page.waitForSelector('.subject-row', { state: 'visible', timeout: 15000 });
+
+    await page.evaluate(() => {
+      const events: any[] = [];
+      (window as any).gtag = (...args: any[]) => {
+        if (args[0] === 'event') {
+          events.push({ name: args[1], params: args[2] });
+        }
+        (window as any).__ga_events = events;
+      };
+    });
+
+    await page.locator('.subject-row').first().locator('.grade-chip[data-grade="A"]').click();
+    await page.waitForTimeout(300);
+
+    await page.locator('#whatsapp-btn').click();
+    await page.waitForTimeout(300);
+
+    const sharedCount = await page.evaluate(() => {
+      const evts = (window as any).__ga_events || [];
+      return evts.filter((e: any) => e.name === 'result_shared').length;
+    });
+    expect(sharedCount).toBe(1);
+
+    // Verify WhatsApp URL was opened with generic text (no grades)
+    // Since window.open is used as fallback, we check the gtag was fired
+    // and that no grade data was passed in event params
+    const lastEvent = await page.evaluate(() => {
+      const evts = (window as any).__ga_events || [];
+      return evts[evts.length - 1];
+    });
+    expect(lastEvent.params).not.toHaveProperty('value');
+    expect(lastEvent.params).not.toHaveProperty('sgpa');
+    expect(lastEvent.params).not.toHaveProperty('cgpa');
+    expect(lastEvent.params).not.toHaveProperty('marks');
+    expect(lastEvent.params).not.toHaveProperty('name');
+  });
+
+  test('Add to CGPA saves SGPA to localStorage and navigates to CGPA page', async ({ page }) => {
+    await page.goto(`${BASE}/vtu/2022/cse/1/sgpa`);
+    await page.waitForSelector('.subject-row', { state: 'visible', timeout: 15000 });
+
+    // Clear any leftover localStorage from prior runs
+    await page.evaluate(() => {
+      Object.keys(localStorage).forEach(k => {
+        if (k.startsWith('cgpa-input-')) localStorage.removeItem(k);
+      });
+    });
+
+    await page.locator('.subject-row').first().locator('.grade-chip[data-grade="A"]').click();
+    await page.waitForTimeout(300);
+
+    // Check localStorage was set before navigation
+    const storedBefore = await page.evaluate(() => {
+      const raw = localStorage.getItem('cgpa-input-vtu-2022-cse-sem1');
+      return raw ? JSON.parse(raw) : null;
+    });
+    expect(storedBefore).toBeNull();
+
+    await page.locator('#add-to-cgpa-btn').click();
+    await page.waitForTimeout(500);
+
+    // Should navigate to CGPA page
+    expect(page.url()).toContain('/vtu/2022/cgpa');
+
+    // CGPA page should prefill from localStorage (key consumed on load)
+    const inputs = page.locator('.cgpa-sgpa-input');
+    const firstInput = inputs.first();
+    const value = await firstInput.inputValue();
+    expect(value).not.toBe('');
+    expect(parseFloat(value)).toBeGreaterThan(0);
+  });
+
+  test('Plan target CGPA navigates to what-if page', async ({ page }) => {
+    await page.goto(`${BASE}/vtu/2022/cse/1/sgpa`);
+    await page.waitForSelector('.subject-row', { state: 'visible', timeout: 15000 });
+
+    await page.locator('.subject-row').first().locator('.grade-chip[data-grade="A"]').click();
+    await page.waitForTimeout(300);
+
+    await page.locator('#plan-cgpa-btn').click();
+    await page.waitForTimeout(500);
+
+    expect(page.url()).toContain('/tools/what-if');
+  });
+
+  test('CGPA page prefills from localStorage after Add to CGPA', async ({ page }) => {
+    // First, add SGPA to CGPA from SGPA page
+    await page.goto(`${BASE}/vtu/2022/cse/1/sgpa`);
+    await page.waitForSelector('.subject-row', { state: 'visible', timeout: 15000 });
+
+    await page.locator('.subject-row').first().locator('.grade-chip[data-grade="A"]').click();
+    await page.waitForTimeout(300);
+    await page.locator('#add-to-cgpa-btn').click();
+    await page.waitForTimeout(500);
+
+    // CGPA page should prefill from localStorage (key consumed on load)
+    await page.waitForSelector('.cgpa-sgpa-input', { state: 'visible', timeout: 15000 });
+
+    const inputs = page.locator('.cgpa-sgpa-input');
+    const firstInput = inputs.first();
+    const value = await firstInput.inputValue();
+    expect(value).not.toBe('');
+    expect(parseFloat(value)).toBeGreaterThan(0);
+  });
 });

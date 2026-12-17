@@ -202,6 +202,9 @@ const pathBase = branchId ? `/${uniId}/${schemeId}/${branchId}` : `/${uniId}/${s
   <div class="calc-actions">
     <button type="button" id="print-btn" class="button-primary">Print / save</button>
     <button type="button" id="share-btn" class="button-secondary">Share</button>
+    <button type="button" id="whatsapp-btn" class="button-secondary" style="display:none;">Share on WhatsApp</button>
+    <button type="button" id="add-to-cgpa-btn" class="button-secondary" style="display:none;">Add to CGPA</button>
+    <button type="button" id="plan-cgpa-btn" class="button-secondary" style="display:none;">Plan target CGPA</button>
     <button type="button" id="clear-all-btn" class="button-secondary">Clear all</button>
   </div>
   <p class="body-sm mute" style="margin:0; text-align:center;">Grades are calculated in your browser. See the <a href="/privacy">Privacy Policy</a> for analytics and optional services.</p>
@@ -233,6 +236,11 @@ const pathBase = branchId ? `/${uniId}/${schemeId}/${branchId}` : `/${uniId}/${s
         window.gtag('event', name, params);
       }
     }
+    function showNewButtons(show) {
+      if (whatsappBtn) whatsappBtn.style.display = show ? 'inline-block' : 'none';
+      if (addToCgpaBtn) addToCgpaBtn.style.display = (show && tool === 'sgpa') ? 'inline-block' : 'none';
+      if (planCgpaBtn) planCgpaBtn.style.display = (show && (tool === 'sgpa' || tool === 'cgpa')) ? 'inline-block' : 'none';
+    }
 
     const schemeSelect = document.getElementById('scheme-select');
     const branchSelect = document.getElementById('branch-select');
@@ -240,6 +248,9 @@ const printBtn = document.getElementById('print-btn');
 const clearBtn = document.getElementById('clear-btn');
 const clearAllBtn = document.getElementById('clear-all-btn');
 const shareBtn = document.getElementById('share-btn');
+const whatsappBtn = document.getElementById('whatsapp-btn');
+const addToCgpaBtn = document.getElementById('add-to-cgpa-btn');
+const planCgpaBtn = document.getElementById('plan-cgpa-btn');
 const saveResultBtn = document.getElementById('save-result-btn');
     const saveCgpaBtn = document.getElementById('save-cgpa-btn');
     const clearCgpaBtn = document.getElementById('clear-cgpa-btn');
@@ -490,23 +501,22 @@ const saveResultBtn = document.getElementById('save-result-btn');
         lastCredits = credits;
 
         const sgpaKey = `sgpa-${schemeId}-${branchId || 'na'}-${selected}`;
-        if (!sgpaCompletedSemesters.has(sgpaKey)) {
-          let allFilled = true;
-          if (tbody) {
-            tbody.querySelectorAll('.subject-row').forEach((row) => {
-              const g = row.getAttribute('data-grade') || '';
-              const m = row.getAttribute('data-marks') || '';
-              if (currentMode === 'grade' && g === '') allFilled = false;
-              if (currentMode === 'marks' && m === '') allFilled = false;
-            });
-          } else {
-            allFilled = false;
-          }
-          if (credits > 0 && allFilled) {
-            sgpaCompletedSemesters.add(sgpaKey);
-            trackEvent('calculation_completed', { tool: 'sgpa', scheme: schemeId, branch: branchId || 'na' });
-          }
+        let allFilled = true;
+        if (tbody) {
+          tbody.querySelectorAll('.subject-row').forEach((row) => {
+            const g = row.getAttribute('data-grade') || '';
+            const m = row.getAttribute('data-marks') || '';
+            if (currentMode === 'grade' && g === '') allFilled = false;
+            if (currentMode === 'marks' && m === '') allFilled = false;
+          });
+        } else {
+          allFilled = false;
         }
+        if (!sgpaCompletedSemesters.has(sgpaKey) && credits > 0 && allFilled) {
+          sgpaCompletedSemesters.add(sgpaKey);
+          trackEvent('calculation_completed', { tool: 'sgpa', scheme: schemeId, branch: branchId || 'na' });
+        }
+        showNewButtons(credits > 0);
 
         if (selected && !isNaN(selected)) {
           saveEntry(selected, { mode: currentMode, ...(currentMode === 'grade' ? { grades } : { marks }) });
@@ -661,6 +671,17 @@ const saveResultBtn = document.getElementById('save-result-btn');
         setTimeout(() => { saveResultBtn.textContent = 'Save result'; }, 1200);
       });
 
+      addToCgpaBtn?.addEventListener('click', () => {
+        const selected = parseInt(semesterSelect?.value || '1', 10);
+        const sgpa = parseFloat(sgpaDisplay?.textContent || '0');
+        if (isNaN(sgpa) || sgpa === 0) return;
+        const key = `cgpa-input-${schemeId}-${branchId || 'na'}-sem${selected}`;
+        try {
+          localStorage.setItem(key, JSON.stringify({ sgpa, semester: selected }));
+        } catch {}
+        window.location.href = `/${uniId}/${schemeId}/cgpa/`;
+      });
+
       clearBtn?.addEventListener('click', () => {
         const selected = parseInt(semesterSelect?.value || '1', 10);
         try { localStorage.removeItem(`cgpa-calc-${schemeId}-${branchId || 'na'}-sem${selected}`); } catch {}
@@ -702,6 +723,22 @@ const saveResultBtn = document.getElementById('save-result-btn');
         }
       } catch {}
 
+      // Prefill CGPA inputs from SGPA "Add to CGPA" transfers (localStorage, not URL)
+      inputs.forEach((inp) => {
+        const semNum = inp.getAttribute('data-sem');
+        const key = `cgpa-input-${schemeId}-${branchId || 'na'}-sem${semNum}`;
+        try {
+          const raw = localStorage.getItem(key);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && parsed.semester == semNum && typeof parsed.sgpa === 'number' && parsed.sgpa >= 0 && parsed.sgpa <= 10) {
+              inp.value = parsed.sgpa.toFixed(2);
+              localStorage.removeItem(key);
+            }
+          }
+        } catch {}
+      });
+
       function recomputeCgpa() {
         let totalCredits = 0, totalPoints = 0;
         const skip = lateral?.checked ? lateralSkip : 0;
@@ -737,6 +774,7 @@ const saveResultBtn = document.getElementById('save-result-btn');
             trackEvent('calculation_completed', { tool: 'cgpa', scheme: schemeId, branch: branchId || 'na' });
           }
         }
+        showNewButtons(totalCredits > 0);
       }
 
       inputs.forEach(inp => inp.addEventListener('input', () => { recomputeCgpa(); saveCgpaDraft(); }));
@@ -803,6 +841,7 @@ const saveResultBtn = document.getElementById('save-result-btn');
           percentageCompleted = true;
           trackEvent('calculation_completed', { tool: 'percentage', scheme: schemeId, branch: branchId || 'na' });
         }
+        showNewButtons(!isNaN(v) && v >= 0 && v <= 10);
       }
 
       // Show formula info below the input
@@ -841,6 +880,26 @@ const saveResultBtn = document.getElementById('save-result-btn');
           window.prompt('Copy this link to share:', url);
         });
       }
+    });
+
+    whatsappBtn?.addEventListener('click', () => {
+      const url = window.location.href;
+      const text = 'Check out CGPA Calculator AI — free SGPA/CGPA/percentage calculators for Indian universities.';
+      const waUrl = `https://wa.me/?text=${encodeURIComponent(text + ' ' + url)}`;
+      if (navigator.share) {
+        navigator.share({ title: 'CGPA Calculator AI', text, url }).then(() => {
+          trackEvent('result_shared', { tool, scheme: schemeId, branch: branchId || 'na' });
+        }).catch(() => {
+          // user cancelled; do not fire
+        });
+      } else {
+        window.open(waUrl, '_blank');
+        trackEvent('result_shared', { tool, scheme: schemeId, branch: branchId || 'na' });
+      }
+    });
+
+    planCgpaBtn?.addEventListener('click', () => {
+      window.location.href = '/tools/what-if/';
     });
 
     printBtn?.addEventListener('click', () => window.print());
