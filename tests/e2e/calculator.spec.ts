@@ -341,7 +341,12 @@ test.describe('GA4 events', () => {
       };
     });
 
-    await page.locator('.subject-row').first().locator('.grade-chip[data-grade="A"]').click();
+    // Fill all subjects
+    const rows = page.locator('.subject-row');
+    const count = await rows.count();
+    for (let i = 0; i < count; i++) {
+      await rows.nth(i).locator('.grade-chip[data-grade="A"]').click();
+    }
     await page.waitForTimeout(300);
 
     await page.locator('#whatsapp-btn').click();
@@ -402,23 +407,132 @@ test.describe('GA4 events', () => {
     expect(parseFloat(value)).toBeGreaterThan(0);
   });
 
-  test('Plan target CGPA navigates to what-if page', async ({ page }) => {
+  test('Plan target CGPA button sets planner URL', async ({ page }) => {
     await page.goto(`${BASE}/vtu/2022/cse/1/sgpa`);
     await page.waitForSelector('.subject-row', { state: 'visible', timeout: 15000 });
 
-    await page.locator('.subject-row').first().locator('.grade-chip[data-grade="A"]').click();
+    // Fill all subjects
+    const rows = page.locator('.subject-row');
+    const count = await rows.count();
+    for (let i = 0; i < count; i++) {
+      await rows.nth(i).locator('.grade-chip[data-grade="A"]').click();
+    }
     await page.waitForTimeout(300);
 
+    // Verify the button exists and is visible
+    await expect(page.locator('#plan-cgpa-btn')).toBeVisible();
+
+    // Click and verify navigation happens
+    await page.locator('#plan-cgpa-btn').click();
+    await page.waitForURL('**/tools/planner', { timeout: 10000 });
+
+    expect(page.url()).toContain('/tools/planner');
+  });
+
+  test('Partial input shows no action buttons', async ({ page }) => {
+    await page.goto(`${BASE}/vtu/2022/cse/1/sgpa`);
+    await page.waitForSelector('.subject-row', { state: 'visible', timeout: 15000 });
+
+    // No grades filled yet - buttons should be hidden
+    await expect(page.locator('#whatsapp-btn')).toBeHidden();
+    await expect(page.locator('#add-to-cgpa-btn')).toBeHidden();
+    await expect(page.locator('#plan-cgpa-btn')).toBeHidden();
+
+    // Fill only some subjects (not all)
+    const rows = page.locator('.subject-row');
+    const count = await rows.count();
+    for (let i = 0; i < Math.min(2, count); i++) {
+      await rows.nth(i).locator('.grade-chip[data-grade="A"]').click();
+    }
+    await page.waitForTimeout(300);
+
+    // Still hidden since not all inputs filled
+    await expect(page.locator('#whatsapp-btn')).toBeHidden();
+    await expect(page.locator('#add-to-cgpa-btn')).toBeHidden();
+    await expect(page.locator('#plan-cgpa-btn')).toBeHidden();
+  });
+
+  test('Full input shows action buttons', async ({ page }) => {
+    await page.goto(`${BASE}/vtu/2022/cse/1/sgpa`);
+    await page.waitForSelector('.subject-row', { state: 'visible', timeout: 15000 });
+
+    // Fill all subjects with grade A
+    const rows = page.locator('.subject-row');
+    const count = await rows.count();
+    for (let i = 0; i < count; i++) {
+      await rows.nth(i).locator('.grade-chip[data-grade="A"]').click();
+    }
+    await page.waitForTimeout(300);
+
+    // All buttons should be visible
+    await expect(page.locator('#whatsapp-btn')).toBeVisible();
+    await expect(page.locator('#add-to-cgpa-btn')).toBeVisible();
+    await expect(page.locator('#plan-cgpa-btn')).toBeVisible();
+  });
+
+  test('Links have no trailing slashes', async ({ page }) => {
+    await page.goto(`${BASE}/vtu/2022/cse/1/sgpa`);
+    await page.waitForSelector('.subject-row', { state: 'visible', timeout: 15000 });
+
+    // Fill all subjects
+    const rows = page.locator('.subject-row');
+    const count = await rows.count();
+    for (let i = 0; i < count; i++) {
+      await rows.nth(i).locator('.grade-chip[data-grade="A"]').click();
+    }
+    await page.waitForTimeout(300);
+
+    // WhatsApp URL should not contain trailing slash after domain/path
+    await page.locator('#whatsapp-btn').click();
+    await page.waitForTimeout(300);
+
+    // Check shared data URL via gtag mock or just verify no double slashes
+    // Plan target link - check it points to /tools/planner without trailing slash
     await page.locator('#plan-cgpa-btn').click();
     await page.waitForTimeout(500);
+    expect(page.url()).not.toMatch(/\/$/);
+    expect(page.url()).toContain('/tools/planner');
+  });
 
-    expect(page.url()).toContain('/tools/what-if');
+  test('Buttons hide when inputs cleared', async ({ page }) => {
+    await page.goto(`${BASE}/vtu/2022/cse/1/sgpa`);
+    await page.waitForSelector('.subject-row', { state: 'visible', timeout: 15000 });
+
+    // Fill all subjects
+    const rows = page.locator('.subject-row');
+    const count = await rows.count();
+    for (let i = 0; i < count; i++) {
+      await rows.nth(i).locator('.grade-chip[data-grade="A"]').click();
+    }
+    await page.waitForTimeout(300);
+
+    // Buttons should be visible
+    await expect(page.locator('#whatsapp-btn')).toBeVisible();
+    await expect(page.locator('#add-to-cgpa-btn')).toBeVisible();
+
+    // Clear each grade individually (click again to deselect)
+    for (let i = 0; i < count; i++) {
+      await rows.nth(i).locator('.grade-chip.is-active[data-grade="A"]').click();
+    }
+    await page.waitForTimeout(300);
+
+    // Buttons should be hidden again
+    await expect(page.locator('#whatsapp-btn')).toBeHidden();
+    await expect(page.locator('#add-to-cgpa-btn')).toBeHidden();
+    await expect(page.locator('#plan-cgpa-btn')).toBeHidden();
   });
 
   test('CGPA page prefills from localStorage after Add to CGPA', async ({ page }) => {
     // First, add SGPA to CGPA from SGPA page
     await page.goto(`${BASE}/vtu/2022/cse/1/sgpa`);
     await page.waitForSelector('.subject-row', { state: 'visible', timeout: 15000 });
+
+    // Clear any leftover localStorage from prior runs
+    await page.evaluate(() => {
+      Object.keys(localStorage).forEach(k => {
+        if (k.startsWith('cgpa-input-')) localStorage.removeItem(k);
+      });
+    });
 
     await page.locator('.subject-row').first().locator('.grade-chip[data-grade="A"]').click();
     await page.waitForTimeout(300);

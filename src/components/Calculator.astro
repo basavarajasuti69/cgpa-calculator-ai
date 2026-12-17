@@ -516,7 +516,7 @@ const saveResultBtn = document.getElementById('save-result-btn');
           sgpaCompletedSemesters.add(sgpaKey);
           trackEvent('calculation_completed', { tool: 'sgpa', scheme: schemeId, branch: branchId || 'na' });
         }
-        showNewButtons(credits > 0);
+        showNewButtons(credits > 0 && allFilled);
 
         if (selected && !isNaN(selected)) {
           saveEntry(selected, { mode: currentMode, ...(currentMode === 'grade' ? { grades } : { marks }) });
@@ -679,7 +679,7 @@ const saveResultBtn = document.getElementById('save-result-btn');
         try {
           localStorage.setItem(key, JSON.stringify({ sgpa, semester: selected }));
         } catch {}
-        window.location.href = `/${uniId}/${schemeId}/cgpa/`;
+        window.location.href = `/${uniId}/${schemeId}/cgpa`;
       });
 
       clearBtn?.addEventListener('click', () => {
@@ -759,9 +759,9 @@ const saveResultBtn = document.getElementById('save-result-btn');
         cgpaPoints.textContent = totalPoints.toFixed(2);
 
         const cgpaKey = `cgpa-${schemeId}-${branchId || 'na'}`;
+        let allFilled = true;
+        let anyInput = false;
         if (!cgpaCompleted) {
-          let allFilled = true;
-          let anyInput = false;
           inputs.forEach((inp) => {
             const semNum = parseInt(inp.getAttribute('data-sem') || '0', 10);
             if (skip > 0 && semNum <= skip) return;
@@ -774,7 +774,7 @@ const saveResultBtn = document.getElementById('save-result-btn');
             trackEvent('calculation_completed', { tool: 'cgpa', scheme: schemeId, branch: branchId || 'na' });
           }
         }
-        showNewButtons(totalCredits > 0);
+        showNewButtons(totalCredits > 0 && allFilled && anyInput);
       }
 
       inputs.forEach(inp => inp.addEventListener('input', () => { recomputeCgpa(); saveCgpaDraft(); }));
@@ -899,7 +899,7 @@ const saveResultBtn = document.getElementById('save-result-btn');
     });
 
     planCgpaBtn?.addEventListener('click', () => {
-      window.location.href = '/tools/what-if/';
+      window.location.href = '/tools/planner';
     });
 
     printBtn?.addEventListener('click', () => window.print());
