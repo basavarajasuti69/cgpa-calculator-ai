@@ -201,6 +201,7 @@ const pathBase = branchId ? `/${uniId}/${schemeId}/${branchId}` : `/${uniId}/${s
 
   <div class="calc-actions">
     <button type="button" id="print-btn" class="button-primary">Print / save</button>
+    <button type="button" id="share-btn" class="button-secondary">Share</button>
     <button type="button" id="clear-all-btn" class="button-secondary">Clear all</button>
   </div>
   <p class="body-sm mute" style="margin:0; text-align:center;">Grades are calculated in your browser. See the <a href="/privacy">Privacy Policy</a> for analytics and optional services.</p>
@@ -224,12 +225,33 @@ const pathBase = branchId ? `/${uniId}/${schemeId}/${branchId}` : `/${uniId}/${s
     let classThresholds = [];
     try { classThresholds = JSON.parse(ctRaw); } catch { classThresholds = []; }
 
+    let calcCompleteTimer = null;
+    function trackEvent(name, params) {
+      if (typeof window !== 'undefined' && typeof window.gtag === 'function') {
+        window.gtag('event', name, params);
+      }
+    }
+    function scheduleCalculationCompleted() {
+      if (calcCompleteTimer) clearTimeout(calcCompleteTimer);
+      calcCompleteTimer = setTimeout(() => {
+        calcCompleteTimer = null;
+        trackEvent('calculation_completed', { tool, scheme: schemeId, branch: branchId || 'na' });
+      }, 2000);
+    }
+    function clearCalculationCompleted() {
+      if (calcCompleteTimer) {
+        clearTimeout(calcCompleteTimer);
+        calcCompleteTimer = null;
+      }
+    }
+
     const schemeSelect = document.getElementById('scheme-select');
     const branchSelect = document.getElementById('branch-select');
-    const printBtn = document.getElementById('print-btn');
-    const clearBtn = document.getElementById('clear-btn');
-    const clearAllBtn = document.getElementById('clear-all-btn');
-    const saveResultBtn = document.getElementById('save-result-btn');
+const printBtn = document.getElementById('print-btn');
+const clearBtn = document.getElementById('clear-btn');
+const clearAllBtn = document.getElementById('clear-all-btn');
+const shareBtn = document.getElementById('share-btn');
+const saveResultBtn = document.getElementById('save-result-btn');
     const saveCgpaBtn = document.getElementById('save-cgpa-btn');
     const clearCgpaBtn = document.getElementById('clear-cgpa-btn');
 
@@ -478,6 +500,12 @@ const pathBase = branchId ? `/${uniId}/${schemeId}/${branchId}` : `/${uniId}/${s
         if (breakdown) breakdown.textContent = lines.length ? lines.join('\n') : `Enter ${currentMode === 'marks' ? 'marks' : 'grades'} above to see the breakdown.`;
         lastCredits = credits;
 
+        if (credits > 0) {
+          scheduleCalculationCompleted();
+        } else {
+          clearCalculationCompleted();
+        }
+
         if (selected && !isNaN(selected)) {
           saveEntry(selected, { mode: currentMode, ...(currentMode === 'grade' ? { grades } : { marks }) });
         }
@@ -625,6 +653,7 @@ const pathBase = branchId ? `/${uniId}/${schemeId}/${branchId}` : `/${uniId}/${s
           date: new Date().toLocaleDateString(),
         };
         saveResult('sgpa', entry);
+        trackEvent('result_saved', { tool: 'sgpa', scheme: schemeId, branch: branchId || 'na' });
         renderSavedResults('sgpa', 'saved-sgpa-results');
         saveResultBtn.textContent = 'Saved!';
         setTimeout(() => { saveResultBtn.textContent = 'Save result'; }, 1200);
@@ -689,6 +718,12 @@ const pathBase = branchId ? `/${uniId}/${schemeId}/${branchId}` : `/${uniId}/${s
         classEl.textContent = totalCredits > 0 ? classLabel(cgpa) : 'Enter SGPAs';
         cgpaCredits.textContent = String(totalCredits);
         cgpaPoints.textContent = totalPoints.toFixed(2);
+
+        if (totalCredits > 0) {
+          scheduleCalculationCompleted();
+        } else {
+          clearCalculationCompleted();
+        }
       }
 
       inputs.forEach(inp => inp.addEventListener('input', () => { recomputeCgpa(); saveCgpaDraft(); }));
@@ -705,6 +740,7 @@ const pathBase = branchId ? `/${uniId}/${schemeId}/${branchId}` : `/${uniId}/${s
           date: new Date().toLocaleDateString(),
         };
         saveResult('cgpa', entry);
+        trackEvent('result_saved', { tool: 'cgpa', scheme: schemeId, branch: branchId || 'na' });
         renderSavedResults('cgpa', 'saved-cgpa-results');
         saveCgpaBtn.textContent = 'Saved!';
         setTimeout(() => { saveCgpaBtn.textContent = 'Save result'; }, 1200);
@@ -748,6 +784,12 @@ const pathBase = branchId ? `/${uniId}/${schemeId}/${branchId}` : `/${uniId}/${s
           result = v * multiplier;
         }
         disp.textContent = result.toFixed(2) + '%';
+
+        if (!isNaN(v)) {
+          scheduleCalculationCompleted();
+        } else {
+          clearCalculationCompleted();
+        }
       }
 
       // Show formula info below the input
@@ -763,6 +805,30 @@ const pathBase = branchId ? `/${uniId}/${schemeId}/${branchId}` : `/${uniId}/${s
 
       input?.addEventListener('input', calc);
     }
+
+    shareBtn?.addEventListener('click', () => {
+      const resultEl = tool === 'sgpa' ? document.getElementById('sgpa-display') : tool === 'cgpa' ? document.getElementById('cgpa-display') : document.getElementById('percentage-display');
+      const raw = resultEl?.textContent?.trim() || '';
+      const value = parseFloat(raw.replace('%', ''));
+      if (isNaN(value)) return;
+      const label = tool === 'sgpa' ? 'SGPA' : tool === 'cgpa' ? 'CGPA' : 'percentage';
+      const shareText = `My ${label} is ${raw} — CGPA Calculator AI`;
+      const url = window.location.href;
+      const shareData = { title: 'CGPA Calculator AI', text: shareText, url };
+      if (navigator.share) {
+        navigator.share(shareData).then(() => {
+          trackEvent('result_shared', { tool, scheme: schemeId, branch: branchId || 'na' });
+        }).catch(() => {
+          // user cancelled or share failed; do not fire
+        });
+      } else if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(url).then(() => {
+          trackEvent('result_shared', { tool, scheme: schemeId, branch: branchId || 'na' });
+        }).catch(() => {
+          window.prompt('Copy this link to share:', url);
+        });
+      }
+    });
 
     printBtn?.addEventListener('click', () => window.print());
     clearAllBtn?.addEventListener('click', () => {
